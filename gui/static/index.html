@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello Liquid Glass · Plymouth 部署</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>
+      <h1>Hello Liquid Glass <span class="tag">Plymouth</span></h1>
+      <p class="sub">透明液态玻璃 hello · 由启动进度驱动的开机动画</p>
+    </div>
+  </div>
+  <div id="envline" class="envline">加载中…</div>
+</header>
+
+<main>
+  <section class="panel controls">
+    <h2>1 · 背景壁纸</h2>
+    <div class="card">
+      <div class="wp-row">
+        <div class="wp-thumb"><img id="wpThumb" alt="wallpaper"></div>
+        <div class="wp-meta">
+          <div id="wpName" class="wp-name">内置示例壁纸</div>
+          <div id="wpPath" class="wp-path mono"></div>
+          <div class="btn-row">
+            <label class="btn small">
+              选择图片…
+              <input id="fileInput" type="file" accept="image/*" hidden>
+            </label>
+            <button id="btnDefault" class="btn small ghost">用内置示例</button>
+          </div>
+        </div>
+      </div>
+      <label class="field">
+        <span>或输入本机图片路径</span>
+        <div class="inline">
+          <input id="pathInput" type="text" placeholder="/home/you/Pictures/wallpaper.jpg" spellcheck="false">
+          <button id="btnPath" class="btn small">使用路径</button>
+        </div>
+      </label>
+    </div>
+
+    <h2>2 · 玻璃颜色</h2>
+    <div class="card">
+      <label class="radio">
+        <input type="radio" name="color" value="default" checked>
+        <span>
+          <b>保持默认（冰蓝玻璃）</b>
+          <em>与 KDE 版 hello 一致的默认配色</em>
+        </span>
+      </label>
+      <label class="radio">
+        <input type="radio" name="color" value="extract">
+        <span>
+          <b>从壁纸取色 <span id="matugenBadge" class="badge">matugen</span></b>
+          <em id="extractHint">使用 matugen 提取主色作为玻璃色</em>
+        </span>
+      </label>
+      <div id="paletteRow" class="palette-row"></div>
+    </div>
+
+    <h2>3 · 部署</h2>
+    <div class="card">
+      <div class="info-grid">
+        <div><span>启动分辨率</span><b id="infoScreen">-</b></div>
+        <div><span>帧数</span><b id="infoFrames">-</b></div>
+        <div><span>当前 Plymouth 主题</span><b id="infoTheme">-</b></div>
+        <div><span>插件</span><b id="infoPlugin">-</b></div>
+      </div>
+      <p class="hint" id="deployHint">
+        点击部署会先烘焙透明帧序列并打包（本机 GPU 离屏渲染），随后通过 pkexec 请求管理员权限，
+        把主题安装到 <code>/usr/share/plymouth/themes/hello-plymouth</code> 与插件目录，设置默认主题并重建 initramfs。
+        部署后重启即可在开机时看到；随时可用项目里的 <code>uninstall.sh</code> 还原。
+      </p>
+      <button id="btnDeploy" class="btn primary">部署到 Plymouth</button>
+    </div>
+  </section>
+
+  <section class="panel previews">
+    <div class="preview-head">
+      <h2>实时预览</h2>
+      <div id="paletteNote" class="palette-note"></div>
+    </div>
+    <div class="preview-grid">
+      <figure>
+        <img id="prevMid" alt="preview mid">
+        <figcaption>画到一半（约 58% 进度）</figcaption>
+      </figure>
+      <figure>
+        <img id="prevFinal" alt="preview final">
+        <figcaption>启动完成（100% 进度）</figcaption>
+      </figure>
+    </div>
+    <h2>部署日志</h2>
+    <pre id="log" class="log">尚未部署。选择壁纸与颜色后点击「部署到 Plymouth」。</pre>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

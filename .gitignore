@@ -1,0 +1,15 @@
+# 构建 / 生成物（预览、staging、编译产物等）
+build/
+*.so
+*.o
+*.py[cod]
+__pycache__/
+
+# 编辑器 / 系统
+*.swp
+*~
+.DS_Store
+.idea/
+.vscode/
+.venv/
+venv/
