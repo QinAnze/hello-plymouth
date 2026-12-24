@@ -2,6 +2,8 @@
 
 把「透明液态玻璃 hello」做成 Plymouth 开机动画，用开机进度驱动——**启动读到哪，字就画到哪**。
 
+> **兼容性说明**：目前只在 **Ubuntu / Debian** 上测试过可用；Arch、Fedora、openSUSE 等其他发行版**尚未测试**（脚本虽已带多包管理器适配，但可能遇到 Plymouth 版本 / 头文件差异），欢迎提 **Issue** 和 **PR**！
+
 - 透明玻璃字形，叠在你选的任意壁纸上
 - 进度跳变时自动平滑补间，不跳帧
 - 默认冰蓝玻璃色，也可从壁纸自动取色（装了 `matugen` 优先用它，没装自动用内置取色）
@@ -25,7 +27,7 @@ cd hello-plymouth
 ./install.sh
 ```
 
-`install.sh` 会检查依赖（缺的会用 apt 尝试补装）、编译插件、启动本地部署界面并自动打开浏览器（默认 `http://127.0.0.1:8737/`）。
+`install.sh` 会检查依赖（缺的会按系统包管理器尝试补装，目前仅在 Debian/Ubuntu 的 apt 上完整验证过）、编译插件、启动本地部署界面并自动打开浏览器（默认 `http://127.0.0.1:8737/`）。
 
 在界面里：
 
@@ -49,8 +51,9 @@ cd hello-plymouth
 
 ## 环境要求
 
-- 已在 Ubuntu 26.04（KDE Plasma 6 / Plymouth 24.004.60）实测；同样适用于使用 Plymouth 的 Fedora、Arch、openSUSE、Void、Alpine 等（部署脚本会调用各发行版自带的 plymouth 工具与 initramfs 重建命令）
-- `install.sh` 会自动检测包管理器（apt / dnf / yum / pacman / zypper / xbps / apk）并补装缺失依赖；遇到未知包管理器会给出各发行版对应的手动安装命令
+- **目前仅测试过 Ubuntu / Debian**（Ubuntu 26.04、KDE Plasma 6、Plymouth 24.004.60 实测可用）
+- Arch、Fedora、openSUSE、Void、Alpine 等其他发行版**暂未测试**：脚本已内置多包管理器适配（apt / dnf / yum / pacman / zypper / xbps / apk），但可能遇到依赖名、Plymouth 头文件或启动流程差异，欢迎提 Issue 和 PR
+- `install.sh` 会自动检测包管理器并补装缺失依赖；遇到未知包管理器会给出各发行版对应的手动安装命令
 - 生成动画帧需要可用的 EGL/GLES（普通 Mesa 或 NVIDIA 驱动即可，软件渲染亦可）
 - 可选：`matugen`（不装也能用，取色走内置算法）；`pkexec`（polkit，用于部署时提权，桌面环境通常自带）
 
