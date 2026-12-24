@@ -23,7 +23,6 @@ find_plugin_dir() {
             return 0
         fi
     fi
-    local cand
     for d in /usr/lib/plymouth /usr/lib64/plymouth /usr/lib/*-linux-gnu*/plymouth; do
         if [ -d "$ROOT$d" ] || [ -d "$d" ]; then
             echo "${d#$ROOT}"
@@ -31,6 +30,89 @@ find_plugin_dir() {
         fi
     done
     return 1
+}
+
+# write Theme=<name> into [Daemon] of /etc/plymouth/plymouthd.conf, keeping other keys
+set_plymouthd_theme() {
+    local theme="$1" conf="/etc/plymouth/plymouthd.conf" tmp
+    mkdir -p /etc/plymouth
+    if [ ! -f "$conf" ]; then
+        printf '[Daemon]\nTheme=%s\n' "$theme" > "$conf"
+        return 0
+    fi
+    tmp="$(mktemp)"
+    awk -v theme="$theme" '
+        { lines[NR] = $0 }
+        END {
+            done = 0
+            for (i = 1; i <= NR; i++) {
+                if (lines[i] ~ /^[[:space:]]*Theme[[:space:]]*=/) continue
+                print lines[i]
+                if (!done && lines[i] ~ /^[[:space:]]*\[Daemon\][[:space:]]*$/) {
+                    print "Theme=" theme
+                    done = 1
+                }
+            }
+            if (!done) {
+                print "[Daemon]"
+                print "Theme=" theme
+            }
+        }' "$conf" > "$tmp"
+    cat "$tmp" > "$conf"
+    rm -f "$tmp"
+}
+
+rebuild_initramfs() {
+    if command -v update-initramfs >/dev/null 2>&1; then
+        update-initramfs -u -k "$(uname -r)" 2>/dev/null || update-initramfs -u
+    elif command -v dracut >/dev/null 2>&1; then
+        dracut -f
+    elif command -v mkinitcpio >/dev/null 2>&1; then
+        mkinitcpio -P
+    elif command -v mkinitfs >/dev/null 2>&1; then
+        mkinitfs
+    else
+        echo "error: cannot find a tool to rebuild the initramfs (update-initramfs/dracut/mkinitcpio/mkinitfs)" >&2
+        return 1
+    fi
+}
+
+# verify that the new theme really became active
+check_activation() {
+    local active="" conf_theme=""
+    if [ -e /etc/alternatives/default.plymouth ]; then
+        active="$(basename "$(readlink -f /etc/alternatives/default.plymouth 2>/dev/null || true)" .plymouth)"
+    fi
+    if [ -f /etc/plymouth/plymouthd.conf ]; then
+        conf_theme="$(sed -n 's/^[[:space:]]*Theme[[:space:]]*=[[:space:]]*//p' /etc/plymouth/plymouthd.conf | head -1)"
+    fi
+    if [ "$active" = "$THEME" ] || [ "$conf_theme" = "$THEME" ]; then
+        echo "activated plymouth theme: $THEME (alternatives='$active', plymouthd.conf='$conf_theme')"
+        return 0
+    fi
+    echo "error: theme was copied but activation did not take effect (alternatives='$active', plymouthd.conf='$conf_theme')" >&2
+    return 1
+}
+
+# verify that the theme and plugin made it into the initramfs (best effort, Debian/Ubuntu)
+check_initramfs() {
+    local img="/boot/initrd.img-$(uname -r)"
+    if command -v lsinitramfs >/dev/null 2>&1 && [ -f "$img" ]; then
+        local list
+        list="$(lsinitramfs "$img" 2>/dev/null || true)"
+        if [ -n "$list" ]; then
+            if ! printf '%s\n' "$list" | grep -q "themes/$THEME"; then
+                echo "error: initramfs $img does not contain themes/$THEME - initramfs rebuild failed?" >&2
+                return 1
+            fi
+            if ! printf '%s\n' "$list" | grep -q "hello-plymouth.so"; then
+                echo "error: initramfs $img does not contain hello-plymouth.so - plugin missing from initramfs" >&2
+                return 1
+            fi
+            echo "initramfs $img contains theme $THEME and hello-plymouth.so"
+        fi
+    fi
+    return 0
 }
 
 PLUGDIR_REL="$(find_plugin_dir || true)"
@@ -83,25 +165,29 @@ if [ -z "$ROOT" ] && command -v restorecon >/dev/null 2>&1; then
 fi
 
 if [ -z "$ROOT" ]; then
+    echo "activating plymouth theme and rebuilding initramfs (this can take a moment)..."
     if command -v plymouth-set-default-theme >/dev/null 2>&1; then
-        echo "setting default plymouth theme and rebuilding initramfs (this can take a moment)..."
-        if plymouth-set-default-theme -R "$THEME"; then
-            :
-        else
+        # Fedora / Arch / openSUSE / ... upstream helper
+        if ! plymouth-set-default-theme -R "$THEME"; then
             plymouth-set-default-theme "$THEME"
-            if command -v update-initramfs >/dev/null 2>&1; then
-                update-initramfs -u
-            elif command -v dracut >/dev/null 2>&1; then
-                dracut -f
-            elif command -v mkinitcpio >/dev/null 2>&1; then
-                mkinitcpio -P
-            elif command -v mkinitfs >/dev/null 2>&1; then
-                mkinitfs
-            fi
+            set_plymouthd_theme "$THEME"
+            rebuild_initramfs
         fi
+    elif command -v update-alternatives >/dev/null 2>&1; then
+        # Debian / Ubuntu: plymouth-set-default-theme is not shipped; themes are
+        # registered as the "default.plymouth" alternative and plymouthd.conf
+        TARGET="$SYSDIR/$THEME.plymouth"
+        update-alternatives --install /usr/share/plymouth/themes/default.plymouth \
+            default.plymouth "$TARGET" 300 >/dev/null
+        update-alternatives --set default.plymouth "$TARGET" >/dev/null
+        set_plymouthd_theme "$THEME"
+        rebuild_initramfs
     else
-        echo "warning: plymouth-set-default-theme not found; theme files copied but not activated" >&2
+        echo "error: neither plymouth-set-default-theme nor update-alternatives is available; cannot activate theme" >&2
+        exit 1
     fi
+    check_activation
+    check_initramfs
 else
     echo "[root=$ROOT] skipped theme switch & initramfs rebuild (test mode)"
 fi

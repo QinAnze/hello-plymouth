@@ -214,8 +214,8 @@ fi
 if [ "$(id -u)" != "0" ] && ! command -v pkexec >/dev/null 2>&1; then
     warn "pkexec not found - the GUI deploy button needs polkit/pkexec for elevation (or run deploy/install_root.sh as root)"
 fi
-if ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
-    warn "plymouth-set-default-theme not found - is Plymouth installed? The theme files can still be deployed but not activated automatically"
+if ! command -v plymouth-set-default-theme >/dev/null 2>&1 && ! command -v update-alternatives >/dev/null 2>&1; then
+    warn "neither plymouth-set-default-theme nor update-alternatives found - theme activation during deploy may fail"
 fi
 
 # ---------------------------------------------------------------------------
