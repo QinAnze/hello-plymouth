@@ -36,10 +36,11 @@ ASSETS = os.path.normpath(os.path.join(HERE, '..', 'assets'))
 _preview_qs = (0.06, 0.34, 0.62, 0.93, 1.0)
 
 
-def overlay_size(screen_w, screen_h):
-    """Canvas overlay size in screen pixels (matches the KDE layout rules)."""
+def overlay_size(screen_w, screen_h, size_pct=55.0):
+    """Canvas overlay size in screen pixels for a glyph width of size_pct% of the screen."""
     glyph_aspect = curve.GLYPH_W / curve.GLYPH_H
-    target_w = min(screen_w * 0.55, screen_h * 0.38 * glyph_aspect)
+    pct = max(20.0, min(90.0, float(size_pct)))
+    target_w = min(screen_w * pct / 100.0, screen_h * 0.85 * glyph_aspect)
     scale = target_w / curve.GLYPH_W
     fw = int(round(curve.CANVAS_W * scale))
     fh = int(round(curve.CANVAS_H * scale))
@@ -108,10 +109,10 @@ def cover_crop(img, w, h):
 
 
 def composite_mock(renderer_cls, q, pal, wallpaper_path, screen_w, screen_h,
-                   mock_w=960, overlay_size_override=None):
+                   mock_w=960, overlay_size_override=None, size_pct=55.0):
     """Render one full-screen mock: wallpaper + transparent glass frame."""
     mock_h = int(round(mock_w * screen_h / screen_w))
-    fw, fh = overlay_size_override or overlay_size(screen_w, screen_h)
+    fw, fh = overlay_size_override or overlay_size(screen_w, screen_h, size_pct)
     mfw = max(8, int(round(fw * mock_w / screen_w)))
     mfh = max(8, int(round(fh * mock_w / screen_w)))
     r = renderer_cls(mfw, mfh)
@@ -146,7 +147,7 @@ def cmd_preview(args):
     t0 = time.time()
     for q in _preview_qs:
         img = composite_mock(lambda w, h: FrameRenderer(w, h), q, pal,
-                             args.wallpaper, sw, sh, mock_w=args.mock_w)
+                             args.wallpaper, sw, sh, mock_w=args.mock_w, size_pct=args.size_pct)
         path = os.path.join(args.outdir, 'preview_q%03d.png' % round(q * 100))
         img.save(path)
         print('saved', path, img.size)
@@ -164,7 +165,7 @@ def cmd_bake(args):
         pal = palette_mod.palette_from_base(palette_mod.hex_to_rgb(args.tint), source='custom')
     if args.palette_json:
         pal = json.loads(args.palette_json)
-    fw, fh = overlay_size(sw, sh)
+    fw, fh = overlay_size(sw, sh, args.size_pct)
     n = args.frames
     t0 = time.time()
     r = FrameRenderer(fw, fh)
@@ -176,7 +177,7 @@ def cmd_bake(args):
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     info = pack_container(args.out, frames, sw, sh)
     elapsed = time.time() - t0
-    meta = dict(info, screen=[sw, sh], frames=n, palette=pal,
+    meta = dict(info, screen=[sw, sh], frames=n, size_pct=args.size_pct, palette=pal,
                 render_seconds=round(t_render, 2), total_seconds=round(elapsed, 2))
     with open(os.path.splitext(args.out)[0] + '_meta.json', 'w') as fp:
         json.dump(meta, fp, indent=2)
@@ -198,6 +199,7 @@ def main():
     p.add_argument('--extract-color', action='store_true')
     p.add_argument('--tint', default='')
     p.add_argument('--palette-json', default='')
+    p.add_argument('--size-pct', type=float, default=55.0)
     p.set_defaults(fn=cmd_preview)
 
     b = sub.add_parser('bake')
@@ -208,6 +210,7 @@ def main():
     b.add_argument('--extract-color', action='store_true')
     b.add_argument('--tint', default='')
     b.add_argument('--palette-json', default='')
+    b.add_argument('--size-pct', type=float, default=55.0)
     b.set_defaults(fn=cmd_bake)
 
     args = ap.parse_args()

@@ -192,4 +192,35 @@ else
     echo "[root=$ROOT] skipped theme switch & initramfs rebuild (test mode)"
 fi
 
+# ---------------------------------------------------------------------------
+# optional boot chime service (staged when the GUI checkbox is enabled)
+# ---------------------------------------------------------------------------
+SOUND_DIR="$ROOT/usr/local/share/sounds"
+CHIME_SCRIPT="$ROOT/usr/local/libexec/boot-chime"
+CHIME_UNIT="$ROOT/etc/systemd/system/boot-chime.service"
+
+if [ -f "$STAGING/boot-chime.wav" ] && [ -f "$STAGING/boot-chime.sh" ] && [ -f "$STAGING/boot-chime.service" ]; then
+    mkdir -p "$SOUND_DIR" "$(dirname "$CHIME_SCRIPT")" "$(dirname "$CHIME_UNIT")"
+    install -m 644 "$STAGING/boot-chime.wav" "$SOUND_DIR/boot-chime.wav"
+    install -m 755 "$STAGING/boot-chime.sh" "$CHIME_SCRIPT"
+    install -m 644 "$STAGING/boot-chime.service" "$CHIME_UNIT"
+    if [ -z "$ROOT" ] && command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload
+        systemctl enable boot-chime.service >/dev/null 2>&1 || true
+    fi
+    touch "$STATE_DIR/sound-installed"
+    echo "boot chime installed and enabled: $SOUND_DIR/boot-chime.wav (boot-chime.service)"
+else
+    if [ -f "$CHIME_UNIT" ] || [ -f "$CHIME_SCRIPT" ] || [ -f "$SOUND_DIR/boot-chime.wav" ] || [ -f "$STATE_DIR/sound-installed" ]; then
+        if [ -z "$ROOT" ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl disable boot-chime.service >/dev/null 2>&1 || true
+        fi
+        rm -f "$CHIME_UNIT" "$CHIME_SCRIPT" "$SOUND_DIR/boot-chime.wav" "$STATE_DIR/sound-installed"
+        if [ -z "$ROOT" ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+        fi
+        echo "boot chime disabled and removed"
+    fi
+fi
+
 echo "deployed: $SYSDIR (plugin: $PLUGDIR/hello-plymouth.so)"

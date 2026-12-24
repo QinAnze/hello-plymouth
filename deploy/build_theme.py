@@ -101,7 +101,7 @@ VerticalAlign=0.492
 
 
 def build_theme(wallpaper, outdir, extract_color=False, tint_hex='', screen=None,
-                frames=121, log=print):
+                frames=121, log=print, size_pct=55.0):
     t0 = time.time()
     os.makedirs(outdir, exist_ok=True)
     if screen:
@@ -128,7 +128,8 @@ def build_theme(wallpaper, outdir, extract_color=False, tint_hex='', screen=None
     log('wallpaper.png %dx%d (%.1f MB)' % (ww, wh, os.path.getsize(wp_png) / 1e6))
 
     # frames
-    fw, fh = rf.overlay_size(sw, sh)
+    fw, fh = rf.overlay_size(sw, sh, size_pct)
+    log('text size: %g%% of screen width' % float(size_pct))
     log('rendering %d frames at %dx%d for %dx%d ...' % (frames, fw, fh, sw, sh))
     r = rf.FrameRenderer(fw, fh)
     log('renderer: %s | %s' % r.gl.info())
@@ -150,6 +151,7 @@ def build_theme(wallpaper, outdir, extract_color=False, tint_hex='', screen=None
         log('warning: build/hello-plymouth.so not found - run install.sh (or make -C plugin) before deploying')
     meta = {
         'screen': [sw, sh], 'screen_source': screen_src, 'frames': frames,
+        'size_pct': float(size_pct),
         'frame_size': [fw, fh], 'container_bytes': info['bytes'],
         'palette': pal, 'wallpaper_src': os.path.abspath(wallpaper),
         'tint_hex': tint_hex or '', 'extract_color': bool(extract_color),
@@ -168,12 +170,14 @@ def main():
     ap.add_argument('--tint', default='')
     ap.add_argument('--frames', type=int, default=121)
     ap.add_argument('--screen', default='')
+    ap.add_argument('--size-pct', type=float, default=55.0)
     a = ap.parse_args()
     screen = None
     if a.screen:
         w, h = a.screen.lower().split('x')
         screen = (int(w), int(h))
-    build_theme(a.wallpaper, a.outdir, a.extract_color, a.tint, screen, a.frames)
+    build_theme(a.wallpaper, a.outdir, a.extract_color, a.tint, screen, a.frames,
+                size_pct=a.size_pct)
 
 
 if __name__ == '__main__':

@@ -46,7 +46,7 @@ _preview_cache = {'key': None, 'palette': None, 'note': '', 'images': []}
 
 def load_state():
     st = {'source': 'default', 'wallpaper_path': DEFAULT_WALLPAPER, 'wallpaper_name': '内置示例壁纸',
-          'extract_color': False}
+          'extract_color': False, 'size_pct': 55.0, 'sound': False}
     try:
         with open(STATE_FILE) as f:
             saved = json.load(f)
@@ -60,6 +60,11 @@ def load_state():
     if not os.path.exists(st.get('wallpaper_path', '')):
         st['wallpaper_path'] = DEFAULT_WALLPAPER
         st['source'] = 'default'
+    try:
+        st['size_pct'] = max(30.0, min(80.0, float(st.get('size_pct', 55.0))))
+    except Exception:  # noqa: BLE001
+        st['size_pct'] = 55.0
+    st['sound'] = bool(st.get('sound', False))
     return st
 
 
@@ -105,6 +110,7 @@ def env_info():
     return {
         'state': st,
         'matugen': palette_mod.matugen_available(),
+        'aplay': shutil.which('aplay') is not None,
         'screen': {'w': sw, 'h': sh, 'name': sname},
         'plugin_built': os.path.exists(os.path.join(ROOT, 'build', 'hello-plymouth.so')),
         'current_theme': cur,
@@ -130,7 +136,9 @@ def make_previews(st):
     os.makedirs(GUI_DIR, exist_ok=True)
     pal, note = resolve_preview_palette(st)
     sw, sh, _ = build_theme.detect_screen()
-    key = (st['wallpaper_path'], bool(st.get('extract_color')), sw, sh, json.dumps(pal, sort_keys=True))
+    size_pct = float(st.get('size_pct', 55.0))
+    key = (st['wallpaper_path'], bool(st.get('extract_color')), size_pct, sw, sh,
+           json.dumps(pal, sort_keys=True))
     with _preview_lock:
         if _preview_cache['key'] == key:
             return {'palette': _preview_cache['palette'], 'note': _preview_cache['note'],
@@ -138,7 +146,7 @@ def make_previews(st):
     images = []
     for q, tag in ((0.58, 'mid'), (1.0, 'final')):
         img = rf.composite_mock(lambda w, h: rf.FrameRenderer(w, h), q, pal,
-                                st['wallpaper_path'], sw, sh, mock_w=960)
+                                st['wallpaper_path'], sw, sh, mock_w=960, size_pct=size_pct)
         name = 'preview_%s.png' % tag
         img.save(os.path.join(GUI_DIR, name))
         images.append({'tag': tag, 'q': q, 'url': '/preview/%s?ts=%d' % (name, int(time.time() * 1000))})
@@ -159,8 +167,28 @@ def run_deploy():
         os.makedirs(STAGING_DIR, exist_ok=True)
         meta = build_theme.build_theme(
             st['wallpaper_path'], STAGING_DIR,
-            extract_color=bool(st.get('extract_color')), log=log)
+            extract_color=bool(st.get('extract_color')), log=log,
+            size_pct=float(st.get('size_pct', 55.0)))
         log('palette resolved: %s (%s)' % (meta['palette']['name'], meta['palette']['source']))
+
+        # optional boot chime: stage wav + helper script + systemd unit
+        for f in ('boot-chime.wav', 'boot-chime.sh', 'boot-chime.service'):
+            fp = os.path.join(STAGING_DIR, f)
+            if os.path.exists(fp):
+                os.remove(fp)
+        if st.get('sound'):
+            wav_src = os.path.join(ROOT, 'assets', 'mac-cut.wav')
+            if not os.path.exists(wav_src):
+                log('warning: assets/mac-cut.wav missing - boot chime skipped')
+            else:
+                shutil.copy2(wav_src, os.path.join(STAGING_DIR, 'boot-chime.wav'))
+                shutil.copy2(os.path.join(ROOT, 'deploy', 'boot-chime.sh'),
+                             os.path.join(STAGING_DIR, 'boot-chime.sh'))
+                shutil.copy2(os.path.join(ROOT, 'deploy', 'boot-chime.service'),
+                             os.path.join(STAGING_DIR, 'boot-chime.service'))
+                log('boot chime enabled: staged mac-cut.wav + systemd unit')
+        else:
+            log('boot chime disabled')
 
         script = os.path.join(ROOT, 'deploy', 'install_root.sh')
         test_root = os.environ.get('HELLO_PLYMOUTH_ROOT', '')
@@ -315,6 +343,13 @@ class Handler(BaseHTTPRequestHandler):
                         st['wallpaper_name'] = os.path.basename(p)
                 if 'extract_color' in body:
                     st['extract_color'] = bool(body['extract_color'])
+                if 'size_pct' in body:
+                    try:
+                        st['size_pct'] = max(30.0, min(80.0, float(body['size_pct'])))
+                    except Exception:  # noqa: BLE001
+                        pass
+                if 'sound' in body:
+                    st['sound'] = bool(body['sound'])
                 save_state(st)
                 return self._send(200, {'ok': True, 'state': st})
             if path == '/api/deploy':

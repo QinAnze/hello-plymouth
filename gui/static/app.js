@@ -31,6 +31,10 @@ function applyStateUI() {
   const extract = !!state.extract_color;
   document.querySelector('input[name=color][value=default]').checked = !extract;
   document.querySelector('input[name=color][value=extract]').checked = extract;
+  const sizePct = Math.round(Number(state.size_pct || 55));
+  $('sizeSlider').value = sizePct;
+  $('sizeVal').textContent = sizePct + '%';
+  $('soundCheck').checked = !!state.sound;
 }
 
 async function refreshState() {
@@ -45,6 +49,7 @@ async function refreshState() {
   $('infoFrames').textContent = info.frames + ' 帧 · 进度驱动';
   $('infoTheme').textContent = info.current_theme || '-';
   $('infoPlugin').textContent = info.plugin_built ? '已编译' : '未编译（请重新运行 install.sh）';
+  $('aplayHint').style.display = info.aplay ? 'none' : 'block';
   $('envline').innerHTML = `matugen: <b>${info.matugen ? '可用' : '不可用'}</b> · 屏幕: <b>${info.screen.w}×${info.screen.h}</b>` +
     (info.test_root ? ` · <b>测试根: ${info.test_root}</b>` : '') +
     (info.is_root ? ' · <b>root</b>' : '');
@@ -101,6 +106,15 @@ function bind() {
   });
   document.querySelectorAll('input[name=color]').forEach(el => {
     el.addEventListener('change', () => postConfig({ extract_color: el.value === 'extract' }));
+  });
+  $('sizeSlider').addEventListener('input', () => {
+    $('sizeVal').textContent = $('sizeSlider').value + '%';
+  });
+  $('sizeSlider').addEventListener('change', () => {
+    postConfig({ size_pct: Number($('sizeSlider').value) });
+  });
+  $('soundCheck').addEventListener('change', () => {
+    postConfig({ sound: $('soundCheck').checked });
   });
   $('btnDeploy').addEventListener('click', startDeploy);
 }

@@ -122,3 +122,8 @@ code { background: #0e131b; border: 1px solid var(--line); border-radius: 4px; p
 }
 .log .ok { color: var(--ok); }
 .log .err { color: var(--err); }
+
+.slider-row { display: flex; align-items: center; gap: 12px; }
+.slider-row input[type=range] { flex: 1; accent-color: var(--accent); height: 4px; }
+.slider-val { min-width: 52px; text-align: right; font-size: 13.5px; color: var(--accent-2); }
+.radio.check input { accent-color: var(--accent); }

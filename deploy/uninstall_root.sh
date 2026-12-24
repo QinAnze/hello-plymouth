@@ -113,6 +113,23 @@ if [ -z "$ROOT" ]; then
     fi
 fi
 
+# remove the optional boot chime service/files
+CHIME_DIR="$ROOT/usr/local/share/sounds"
+CHIME_SCRIPT="$ROOT/usr/local/libexec/boot-chime"
+CHIME_UNIT="$ROOT/etc/systemd/system/boot-chime.service"
+HAD_CHIME=0
+if [ -f "$CHIME_UNIT" ]; then
+    HAD_CHIME=1
+    if [ -z "$ROOT" ] && command -v systemctl >/dev/null 2>&1; then
+        systemctl disable boot-chime.service >/dev/null 2>&1 || true
+    fi
+fi
+rm -f "$CHIME_UNIT" "$CHIME_SCRIPT" "$CHIME_DIR/boot-chime.wav"
+if [ -z "$ROOT" ] && [ "$HAD_CHIME" = "1" ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload || true
+fi
+rmdir "$CHIME_DIR" 2>/dev/null || true
+
 rm -rf "$SYSDIR" "$STATE_DIR"
 [ -n "$PLUG" ] && rm -f "$PLUG"
 echo "uninstalled hello-plymouth"

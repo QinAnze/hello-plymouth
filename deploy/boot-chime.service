@@ -1,0 +1,13 @@
+[Unit]
+Description=Play boot chime while Plymouth splash is showing
+ConditionPathExists=/usr/local/share/sounds/boot-chime.wav
+After=sound.target alsa-restore.service
+Before=plymouth-quit.service plymouth-quit-wait.service display-manager.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/boot-chime
+TimeoutStartSec=10
+
+[Install]
+WantedBy=multi-user.target

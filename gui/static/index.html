@@ -64,7 +64,28 @@
       <div id="paletteRow" class="palette-row"></div>
     </div>
 
-    <h2>3 · 部署</h2>
+    <h2>3 · 文字大小</h2>
+    <div class="card">
+      <div class="slider-row">
+        <input id="sizeSlider" type="range" min="30" max="80" step="1" value="55">
+        <b id="sizeVal" class="slider-val">55%</b>
+      </div>
+      <p class="hint" style="margin-top:6px">hello 文字宽度占屏幕的比例（默认 55%，范围 30%–80%）。拖动后预览会自动更新。</p>
+    </div>
+
+    <h2>4 · 开机音效</h2>
+    <div class="card">
+      <label class="radio check">
+        <input type="checkbox" id="soundCheck">
+        <span>
+          <b>播放苹果开机音效（mac-cut.mp3）</b>
+          <em>部署时安装开机音效服务：Plymouth 画面期间通过 ALSA 播放约 2.7 秒，播完再进入登录界面</em>
+        </span>
+      </label>
+      <p class="hint" id="aplayHint" style="display:none">未检测到 aplay（alsa-utils），开机音效可能无法播放。</p>
+    </div>
+
+    <h2>5 · 部署</h2>
     <div class="card">
       <div class="info-grid">
         <div><span>启动分辨率</span><b id="infoScreen">-</b></div>
