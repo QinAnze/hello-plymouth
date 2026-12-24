@@ -86,32 +86,78 @@ main (int argc, char **argv)
                 fprintf (stderr, "load_frames failed\n");
                 return 1;
         }
-        printf ("container: %ux%u frames=%u design=%ux%u bytes/frame=%zu\n",
-                p->frame_w, p->frame_h, p->frame_count, p->design_w, p->design_h, p->frame_bytes);
+        printf ("container: v%d %ux%u frames=%u design=%ux%u keyframe_every=%u bytes/frame=%zu\n",
+                p->container_version, p->frame_w, p->frame_h, p->frame_count,
+                p->design_w, p->design_h, p->keyframe_every, p->frame_bytes);
 
-        /* decode timing on three frames */
+        /* --- correctness digests for a few decoded frames --- */
         {
-                double a = ply_get_timestamp ();
-                decode_frame (p, 30);
-                printf ("decode frame 30: %.2f ms\n", (ply_get_timestamp () - a) * 1000);
-                a = ply_get_timestamp ();
-                decode_frame (p, 90);
-                printf ("decode frame 90: %.2f ms\n", (ply_get_timestamp () - a) * 1000);
-                a = ply_get_timestamp ();
-                decode_frame (p, 30);
-                printf ("decode frame 30 again: %.2f ms\n", (ply_get_timestamp () - a) * 1000);
+                uint32_t idxs[] = { 0, 1, 5, 11, 12, 13, 60, 120 };
+                unsigned k;
+                uint32_t last = UINT32_MAX;
+                for (k = 0; k < sizeof (idxs) / sizeof (idxs[0]); k++) {
+                        p->have_frame = false;
+                        p->cur_frame = UINT32_MAX;
+                        if (!decode_frame (p, idxs[k])) { printf ("decode %u failed\n", idxs[k]); return 1; }
+                        (void) last;
+                        printf ("CRC frame %3u: %08x\n", idxs[k],
+                                (unsigned) crc32 (0L, (const Bytef *) p->frame_argb, (uInt) p->frame_bytes));
+                }
         }
-        p->cur_frame = UINT32_MAX;
-        p->have_frame = false;
-        decode_frame (p, 0);
 
-        /* draw timing */
+        /* --- decode timing: sequential playback (deltas) --- */
         {
-                double a = ply_get_timestamp ();
+                int i;
+                double a, total;
+                p->have_frame = false;
+                p->cur_frame = UINT32_MAX;
+                decode_frame (p, 0);
+                a = ply_get_timestamp ();
+                for (i = 1; i < 121; i++) {
+                        decode_frame (p, (uint32_t) i);
+                }
+                total = (ply_get_timestamp () - a) * 1000;
+                printf ("sequential decode 120 frames: total %.2f ms (avg %.3f ms/frame)\n",
+                        total, total / 120.0);
+
+                /* single-step delta from mid */
+                a = ply_get_timestamp ();
+                decode_frame (p, 60);
+                printf ("seek to frame 60 (keyframe+delta): %.2f ms\n", (ply_get_timestamp () - a) * 1000);
+                a = ply_get_timestamp ();
+                decode_frame (p, 61);
+                printf ("step 60->61 (delta): %.3f ms\n", (ply_get_timestamp () - a) * 1000);
+                a = ply_get_timestamp ();
+                decode_frame (p, 64);
+                printf ("step 61->64 (3 deltas): %.3f ms\n", (ply_get_timestamp () - a) * 1000);
+        }
+
+        /* --- draw timing: full screen vs overlay-only partial redraw --- */
+        {
+                long ox, oy;
+                unsigned long dw, dh;
+                double a;
+                p->have_frame = false;
+                p->cur_frame = UINT32_MAX;
+                decode_frame (p, 60);
+                a = ply_get_timestamp ();
                 on_draw (&view, screen, 0, 0, (int) view.width, (int) view.height, NULL);
-                printf ("full-screen draw (bg memcpy + overlay blend): %.2f ms\n",
-                        (ply_get_timestamp () - a) * 1000);
+                printf ("full-screen draw (initial): %.2f ms\n", (ply_get_timestamp () - a) * 1000);
+                get_overlay_rect (&view, p, &ox, &oy, &dw, &dh);
+                printf ("overlay rect: %ld,%ld %lux%lu\n", ox, oy, dw, dh);
+                a = ply_get_timestamp ();
+                on_draw (&view, screen, (int) ox, (int) oy, (int) dw, (int) dh, NULL);
+                printf ("partial overlay draw (frame update): %.2f ms\n", (ply_get_timestamp () - a) * 1000);
+                decode_frame (p, 61);
+                a = ply_get_timestamp ();
+                on_draw (&view, screen, (int) ox, (int) oy, (int) dw, (int) dh, NULL);
+                printf ("partial overlay draw + already decoded: %.2f ms\n", (ply_get_timestamp () - a) * 1000);
         }
+
+        /* reset decoder state for the simulated boot loop */
+        p->have_frame = false;
+        p->cur_frame = UINT32_MAX;
+        decode_frame (p, 0);
 
         /* trigger for become_idle */
         trig = ply_trigger_new (&trig);

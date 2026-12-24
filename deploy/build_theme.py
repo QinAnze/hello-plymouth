@@ -101,7 +101,7 @@ VerticalAlign=0.492
 
 
 def build_theme(wallpaper, outdir, extract_color=False, tint_hex='', screen=None,
-                frames=121, log=print, size_pct=55.0):
+                frames=181, log=print, size_pct=55.0):
     t0 = time.time()
     os.makedirs(outdir, exist_ok=True)
     if screen:
@@ -168,7 +168,7 @@ def main():
     ap.add_argument('--outdir', default=os.path.join(ROOT, 'build', 'staging'))
     ap.add_argument('--extract-color', action='store_true')
     ap.add_argument('--tint', default='')
-    ap.add_argument('--frames', type=int, default=121)
+    ap.add_argument('--frames', type=int, default=181)
     ap.add_argument('--screen', default='')
     ap.add_argument('--size-pct', type=float, default=55.0)
     a = ap.parse_args()

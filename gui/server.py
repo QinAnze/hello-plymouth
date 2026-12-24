@@ -114,7 +114,7 @@ def env_info():
         'screen': {'w': sw, 'h': sh, 'name': sname},
         'plugin_built': os.path.exists(os.path.join(ROOT, 'build', 'hello-plymouth.so')),
         'current_theme': cur,
-        'frames': 121,
+        'frames': 181,
         'default_palette': palette_mod.DEFAULT_PALETTE,
         'test_root': os.environ.get('HELLO_PLYMOUTH_ROOT', ''),
         'is_root': os.geteuid() == 0,

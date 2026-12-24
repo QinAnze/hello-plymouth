@@ -205,7 +205,7 @@ def main():
     b = sub.add_parser('bake')
     b.add_argument('--out', default=os.path.join(HERE, '..', 'build', 'frames.bin'))
     b.add_argument('--screen', default='2560x1600')
-    b.add_argument('--frames', type=int, default=121)
+    b.add_argument('--frames', type=int, default=181)
     b.add_argument('--wallpaper', default='')
     b.add_argument('--extract-color', action='store_true')
     b.add_argument('--tint', default='')

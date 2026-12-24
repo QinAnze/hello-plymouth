@@ -35,8 +35,11 @@
 #include "ply-trigger.h"
 #include "ply-utils.h"
 
-#define CONTAINER_MAGIC "HLGP0001"
-#define CONTAINER_HEADER_SIZE (8 + 6 * 4)
+#define CONTAINER_MAGIC_V1 "HLGP0001"
+#define CONTAINER_MAGIC_V2 "HLGP0002"
+#define CONTAINER_HEADER_V1_SIZE (8 + 6 * 4)
+#define CONTAINER_HEADER_V2_SIZE (8 + 7 * 4)
+#define MAX_DELTA_CHAIN 48
 #define DEFAULT_IMAGE_DIR "/usr/share/plymouth/themes/hello-plymouth"
 
 typedef struct _view view_t;
@@ -81,10 +84,16 @@ struct _ply_boot_splash_plugin
         uint32_t               frame_count;
         uint32_t               design_w;
         uint32_t               design_h;
+        uint32_t               keyframe_every;
+        int                    container_version;
         uint32_t              *comp_sizes;
         long long             *comp_offsets;
+        uint32_t              *key_sizes;
+        long long             *key_offsets;
         uint32_t               max_comp_size;
         uint8_t               *comp_buf;
+        uint8_t               *delta_buf;
+        size_t                 delta_buf_cap;
         uint32_t              *frame_argb;   /* decoded current frame */
         size_t                 frame_bytes;
         bool                   frames_loaded;
@@ -124,12 +133,14 @@ read_u32_le (const uint8_t *p)
 static bool
 load_frames (ply_boot_splash_plugin_t *plugin)
 {
-        uint8_t header[CONTAINER_HEADER_SIZE];
-        uint32_t count, max_size = 0;
-        uint32_t *sizes = NULL;
-        long long *offsets = NULL;
+        uint8_t head8[8];
+        uint8_t rest[CONTAINER_HEADER_V2_SIZE - 8];
+        uint32_t count, key_count = 0, max_size = 0;
+        uint32_t *sizes = NULL, *ksizes = NULL;
+        long long *offsets = NULL, *koffsets = NULL;
         long long pos;
-        uint32_t i;
+        uint32_t i, header_size;
+        bool v2 = false;
 
         if (plugin->frames_loaded)
                 return plugin->frames_fp != NULL;
@@ -141,17 +152,31 @@ load_frames (ply_boot_splash_plugin_t *plugin)
                 return false;
         }
 
-        if (fread (header, 1, sizeof (header), plugin->frames_fp) != sizeof (header) ||
-            memcmp (header, CONTAINER_MAGIC, 8) != 0) {
-                ply_trace ("hello-plymouth: bad container header in %s", plugin->frames_path);
+        if (fread (head8, 1, 8, plugin->frames_fp) != 8) {
+                ply_trace ("hello-plymouth: short container header in %s", plugin->frames_path);
                 goto fail;
         }
+        if (memcmp (head8, CONTAINER_MAGIC_V2, 8) == 0) {
+                v2 = true;
+                header_size = CONTAINER_HEADER_V2_SIZE;
+        } else if (memcmp (head8, CONTAINER_MAGIC_V1, 8) == 0) {
+                header_size = CONTAINER_HEADER_V1_SIZE;
+        } else {
+                ply_trace ("hello-plymouth: bad container magic in %s", plugin->frames_path);
+                goto fail;
+        }
+        if (fread (rest, 1, header_size - 8, plugin->frames_fp) != header_size - 8)
+                goto fail;
 
-        plugin->frame_w = read_u32_le (header + 8);
-        plugin->frame_h = read_u32_le (header + 12);
-        count = read_u32_le (header + 16);
-        plugin->design_w = read_u32_le (header + 20);
-        plugin->design_h = read_u32_le (header + 24);
+        plugin->frame_w = read_u32_le (rest + 0);
+        plugin->frame_h = read_u32_le (rest + 4);
+        count = read_u32_le (rest + 8);
+        plugin->design_w = read_u32_le (rest + 12);
+        plugin->design_h = read_u32_le (rest + 16);
+        plugin->keyframe_every = v2 ? read_u32_le (rest + 24) : 1;
+        if (plugin->keyframe_every == 0)
+                plugin->keyframe_every = 1;
+        plugin->container_version = v2 ? 2 : 1;
 
         if (count == 0 || plugin->frame_w == 0 || plugin->frame_h == 0 ||
             plugin->frame_w > 8192 || plugin->frame_h > 8192 || count > 4096) {
@@ -172,28 +197,53 @@ load_frames (ply_boot_splash_plugin_t *plugin)
         if (fread (sizes, sizeof (uint32_t), count, plugin->frames_fp) != count)
                 goto fail;
 
-        pos = CONTAINER_HEADER_SIZE + (long long) count * 4;
+        if (v2) {
+                if (count > 1)
+                        key_count = (count - 1) / plugin->keyframe_every;
+                if (key_count > 0) {
+                        ksizes = calloc (key_count, sizeof (uint32_t));
+                        koffsets = calloc (key_count, sizeof (long long));
+                        if (!ksizes || !koffsets)
+                                goto fail;
+                        if (fread (ksizes, sizeof (uint32_t), key_count, plugin->frames_fp) != key_count)
+                                goto fail;
+                }
+        }
+
+        pos = (long long) header_size + (long long) count * 4 + (long long) key_count * 4;
         for (i = 0; i < count; i++) {
                 offsets[i] = pos;
                 pos += sizes[i];
                 if (sizes[i] > max_size)
                         max_size = sizes[i];
         }
+        for (i = 0; i < key_count; i++) {
+                koffsets[i] = pos;
+                pos += ksizes[i];
+                if (ksizes[i] > max_size)
+                        max_size = ksizes[i];
+        }
 
         plugin->frame_bytes = (size_t) plugin->frame_w * plugin->frame_h * 4;
+        plugin->delta_buf_cap = plugin->frame_bytes + 4096;
         plugin->frame_argb = malloc (plugin->frame_bytes);
         plugin->comp_buf = malloc (max_size ? max_size : 1);
-        if (!plugin->frame_argb || !plugin->comp_buf)
+        plugin->delta_buf = malloc (plugin->delta_buf_cap);
+        if (!plugin->frame_argb || !plugin->comp_buf || !plugin->delta_buf)
                 goto fail;
 
         plugin->comp_sizes = sizes;
         plugin->comp_offsets = offsets;
+        plugin->key_sizes = ksizes;
+        plugin->key_offsets = koffsets;
         plugin->max_comp_size = max_size;
         return true;
 
 fail:
         free (sizes);
         free (offsets);
+        free (ksizes);
+        free (koffsets);
         if (plugin->frames_fp) {
                 fclose (plugin->frames_fp);
                 plugin->frames_fp = NULL;
@@ -202,33 +252,146 @@ fail:
 }
 
 static bool
+read_payload (ply_boot_splash_plugin_t *plugin, long long offset, uint32_t comp_size)
+{
+        if (comp_size == 0 || comp_size > plugin->max_comp_size)
+                return false;
+        if (fseek (plugin->frames_fp, (long) offset, SEEK_SET) != 0)
+                return false;
+        return fread (plugin->comp_buf, 1, comp_size, plugin->frames_fp) == comp_size;
+}
+
+/* decode a full frame into frame_argb: frame 0 payload or a keyframe payload */
+static bool
+decode_full_frame (ply_boot_splash_plugin_t *plugin, uint32_t index)
+{
+        uLongf dest_len = (uLongf) plugin->frame_bytes;
+        const uint8_t *zdata;
+        uLong zlen;
+        uint32_t comp_size;
+        long long offset;
+
+        if (plugin->container_version == 1) {
+                comp_size = plugin->comp_sizes[index];
+                offset = plugin->comp_offsets[index];
+                if (!read_payload (plugin, offset, comp_size))
+                        return false;
+                zdata = plugin->comp_buf;
+                zlen = (uLong) comp_size;
+        } else if (index == 0) {
+                comp_size = plugin->comp_sizes[0];
+                offset = plugin->comp_offsets[0];
+                if (!read_payload (plugin, offset, comp_size) || comp_size < 2 || plugin->comp_buf[0] != 0)
+                        return false;
+                zdata = plugin->comp_buf + 1;
+                zlen = (uLong) (comp_size - 1);
+        } else {
+                uint32_t k = index / plugin->keyframe_every;
+                if (k == 0 || k > (plugin->frame_count - 1) / plugin->keyframe_every)
+                        return false;
+                comp_size = plugin->key_sizes[k - 1];
+                offset = plugin->key_offsets[k - 1];
+                if (!read_payload (plugin, offset, comp_size) || comp_size < 2 || plugin->comp_buf[0] != 0)
+                        return false;
+                zdata = plugin->comp_buf + 1;
+                zlen = (uLong) (comp_size - 1);
+        }
+        if (uncompress ((Bytef *) plugin->frame_argb, &dest_len, zdata, zlen) != Z_OK)
+                return false;
+        return dest_len == (uLongf) plugin->frame_bytes;
+}
+
+/* apply the sparse delta stored in frame payload `index` to frame_argb */
+static bool
+apply_delta_frame (ply_boot_splash_plugin_t *plugin, uint32_t index)
+{
+        uint32_t comp_size = plugin->comp_sizes[index];
+        uLongf dest_len = (uLongf) plugin->delta_buf_cap;
+        const uint8_t *p, *end;
+        uint32_t nruns, r;
+
+        if (!read_payload (plugin, plugin->comp_offsets[index], comp_size) ||
+            comp_size < 2 || plugin->comp_buf[0] != 1)
+                return false;
+        if (uncompress ((Bytef *) plugin->delta_buf, &dest_len,
+                        plugin->comp_buf + 1, (uLong) (comp_size - 1)) != Z_OK)
+                return false;
+
+        p = plugin->delta_buf;
+        end = plugin->delta_buf + dest_len;
+        if ((size_t) (end - p) < 4)
+                return false;
+        nruns = read_u32_le (p);
+        p += 4;
+        for (r = 0; r < nruns; r++) {
+                uint32_t start, cnt, k;
+                uint32_t *dst;
+
+                if ((size_t) (end - p) < 8)
+                        return false;
+                start = read_u32_le (p); p += 4;
+                cnt = read_u32_le (p); p += 4;
+                if ((size_t) (end - p) < (size_t) cnt * 4)
+                        return false;
+                if ((size_t) start + cnt > plugin->frame_bytes / 4)
+                        return false;
+                dst = plugin->frame_argb + start;
+                for (k = 0; k < cnt; k++) {
+                        dst[k] = read_u32_le (p);
+                        p += 4;
+                }
+        }
+        return true;
+}
+
+static bool
 decode_frame (ply_boot_splash_plugin_t *plugin, uint32_t index)
 {
-        uLongf dest_len;
-        uint32_t comp_size;
+        uint32_t base, j;
 
         if (!plugin->frames_fp || index >= plugin->frame_count)
                 return false;
         if (plugin->have_frame && plugin->cur_frame == index)
                 return true;
 
-        comp_size = plugin->comp_sizes[index];
-        if (comp_size > plugin->max_comp_size)
-                return false;
-        if (fseek (plugin->frames_fp, (long) plugin->comp_offsets[index], SEEK_SET) != 0)
-                return false;
-        if (fread (plugin->comp_buf, 1, comp_size, plugin->frames_fp) != comp_size)
-                return false;
+        if (plugin->container_version == 1) {
+                if (!decode_full_frame (plugin, index))
+                        return false;
+                plugin->cur_frame = index;
+                plugin->have_frame = true;
+                return true;
+        }
 
-        dest_len = (uLongf) plugin->frame_bytes;
-        if (uncompress ((Bytef *) plugin->frame_argb, &dest_len,
-                        (const Bytef *) plugin->comp_buf, (uLong) comp_size) != Z_OK)
-                return false;
-        if (dest_len != (uLongf) plugin->frame_bytes)
-                return false;
+        /* fast path: advance forward incrementally with tiny deltas */
+        if (plugin->have_frame && index > plugin->cur_frame &&
+            index - plugin->cur_frame <= MAX_DELTA_CHAIN) {
+                bool ok = true;
+                for (j = plugin->cur_frame + 1; j <= index; j++) {
+                        if (!apply_delta_frame (plugin, j)) {
+                                ok = false;
+                                break;
+                        }
+                }
+                if (ok) {
+                        plugin->cur_frame = index;
+                        return true;
+                }
+                plugin->have_frame = false;
+        }
 
-        plugin->cur_frame = index;
+        /* random seek: nearest keyframe (or frame 0) then deltas */
+        base = (index / plugin->keyframe_every) * plugin->keyframe_every;
+        if (base > index)
+                base = index;
+        if (!decode_full_frame (plugin, base))
+                return false;
+        plugin->cur_frame = base;
         plugin->have_frame = true;
+        for (j = base + 1; j <= index; j++) {
+                if (!apply_delta_frame (plugin, j))
+                        return false;
+                plugin->cur_frame = j;
+        }
         return true;
 }
 
@@ -338,6 +501,25 @@ rescale_overlay (view_t *view, const uint32_t *src, uint32_t sw, uint32_t sh,
 }
 
 static void
+get_overlay_rect (view_t *view, ply_boot_splash_plugin_t *plugin,
+                  long *ox, long *oy, unsigned long *dw, unsigned long *dh)
+{
+        double scale = (double) view->width / (double) plugin->design_w;
+        unsigned long w, h;
+
+        if (scale <= 0.0)
+                scale = 1.0;
+        w = (unsigned long) lround (plugin->frame_w * scale);
+        h = (unsigned long) lround (plugin->frame_h * scale);
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+        *dw = w;
+        *dh = h;
+        *ox = ((long) view->width - (long) w) / 2;
+        *oy = (long) lround ((double) view->height * plugin->overlay_valign - (double) h / 2.0);
+}
+
+static void
 on_draw (void                *user_data,
          ply_pixel_buffer_t  *pixel_buffer,
          int                  x,
@@ -348,30 +530,37 @@ on_draw (void                *user_data,
 {
         view_t *view = user_data;
         ply_boot_splash_plugin_t *plugin = view->plugin;
+        ply_rectangle_t clip;
         ply_rectangle_t area;
-        double scale;
         unsigned long dw, dh;
         long ox, oy;
 
-        (void) x; (void) y; (void) width; (void) height; (void) display;
+        (void) display;
+
+        if (x < 0) { width += x; x = 0; }
+        if (y < 0) { height += y; y = 0; }
+        if (x + width > (int) view->width)
+                width = (int) view->width - x;
+        if (y + height > (int) view->height)
+                height = (int) view->height - y;
+        if (width <= 0 || height <= 0)
+                return;
+
+        clip.x = x;
+        clip.y = y;
+        clip.width = (unsigned long) width;
+        clip.height = (unsigned long) height;
+        ply_pixel_buffer_push_clip_area (pixel_buffer, &clip);
 
         if (view->background)
                 ply_pixel_buffer_fill_with_buffer (pixel_buffer, view->background, 0, 0);
 
-        if (!plugin->have_frame || !plugin->frame_argb)
+        if (!plugin->have_frame || !plugin->frame_argb) {
+                ply_pixel_buffer_pop_clip_area (pixel_buffer);
                 return;
+        }
 
-        scale = (double) view->width / (double) plugin->design_w;
-        if (scale <= 0.0)
-                scale = 1.0;
-        dw = (unsigned long) lround (plugin->frame_w * scale);
-        dh = (unsigned long) lround (plugin->frame_h * scale);
-        if (dw < 1) dw = 1;
-        if (dh < 1) dh = 1;
-
-        ox = ((long) view->width - (long) dw) / 2;
-        oy = (long) lround ((double) view->height * plugin->overlay_valign - (double) dh / 2.0);
-
+        get_overlay_rect (view, plugin, &ox, &oy, &dw, &dh);
         area.x = ox;
         area.y = oy;
         area.width = dw;
@@ -379,25 +568,25 @@ on_draw (void                *user_data,
 
         if (dw == plugin->frame_w && dh == plugin->frame_h) {
                 ply_pixel_buffer_fill_with_argb32_data (pixel_buffer, &area, plugin->frame_argb);
-                return;
-        }
-
-        if (view->scaled_w != dw || view->scaled_h != dh) {
-                free (view->scaled);
-                view->scaled = malloc ((size_t) dw * dh * 4);
-                view->scaled_w = dw;
-                view->scaled_h = dh;
-                view->scaled_valid = false;
-        }
-        if (view->scaled) {
-                if (!view->scaled_valid || view->scaled_frame != plugin->cur_frame) {
-                        rescale_overlay (view, plugin->frame_argb, plugin->frame_w, plugin->frame_h,
-                                         view->scaled, (uint32_t) dw, (uint32_t) dh);
-                        view->scaled_frame = plugin->cur_frame;
-                        view->scaled_valid = true;
+        } else {
+                if (view->scaled_w != dw || view->scaled_h != dh) {
+                        free (view->scaled);
+                        view->scaled = malloc ((size_t) dw * dh * 4);
+                        view->scaled_w = dw;
+                        view->scaled_h = dh;
+                        view->scaled_valid = false;
                 }
-                ply_pixel_buffer_fill_with_argb32_data (pixel_buffer, &area, view->scaled);
+                if (view->scaled) {
+                        if (!view->scaled_valid || view->scaled_frame != plugin->cur_frame) {
+                                rescale_overlay (view, plugin->frame_argb, plugin->frame_w, plugin->frame_h,
+                                                 view->scaled, (uint32_t) dw, (uint32_t) dh);
+                                view->scaled_frame = plugin->cur_frame;
+                                view->scaled_valid = true;
+                        }
+                        ply_pixel_buffer_fill_with_argb32_data (pixel_buffer, &area, view->scaled);
+                }
         }
+        ply_pixel_buffer_pop_clip_area (pixel_buffer);
 }
 
 static void
@@ -408,6 +597,21 @@ redraw_views (ply_boot_splash_plugin_t *plugin)
         for (view = plugin->views; view; view = view->next) {
                 ply_pixel_display_draw_area (view->display, 0, 0,
                                              (int) view->width, (int) view->height);
+        }
+}
+
+/* fast path: only the overlay rectangle is dirty after a frame change */
+static void
+redraw_overlay_area (ply_boot_splash_plugin_t *plugin)
+{
+        view_t *view;
+
+        for (view = plugin->views; view; view = view->next) {
+                long ox, oy;
+                unsigned long dw, dh;
+                get_overlay_rect (view, plugin, &ox, &oy, &dw, &dh);
+                ply_pixel_display_draw_area (view->display, (int) ox, (int) oy,
+                                             (int) dw, (int) dh);
         }
 }
 
@@ -511,7 +715,7 @@ update_frame_for_display (ply_boot_splash_plugin_t *plugin)
                 frame = last;
         if (!plugin->have_frame || frame != plugin->cur_frame) {
                 if (decode_frame (plugin, frame)) {
-                        redraw_views (plugin);
+                        redraw_overlay_area (plugin);
                 }
         }
 }
@@ -536,6 +740,8 @@ on_tick (void *user_data, ply_event_loop_t *loop)
 {
         ply_boot_splash_plugin_t *plugin = user_data;
         double now, dt, tau, k;
+        double tick_start = ply_get_timestamp ();
+        double elapsed, wait;
 
         (void) loop;
         plugin->timer_armed = false;
@@ -574,7 +780,17 @@ on_tick (void *user_data, ply_event_loop_t *loop)
                 finish_idle (plugin);
                 return;
         }
-        arm_timer (plugin);
+        /* compensate for work done this tick so the cadence stays steady */
+        elapsed = ply_get_timestamp () - tick_start;
+        wait = plugin->tick_period - elapsed;
+        if (wait < 0.001)
+                wait = 0.001;
+        if (!plugin->timer_armed && plugin->loop && plugin->is_visible) {
+                ply_event_loop_watch_for_timeout (plugin->loop, wait,
+                                                  (ply_event_loop_timeout_handler_t) on_tick,
+                                                  plugin);
+                plugin->timer_armed = true;
+        }
 }
 
 static void
@@ -799,8 +1015,11 @@ destroy_plugin (ply_boot_splash_plugin_t *plugin)
                 fclose (plugin->frames_fp);
         free (plugin->frame_argb);
         free (plugin->comp_buf);
+        free (plugin->delta_buf);
         free (plugin->comp_sizes);
         free (plugin->comp_offsets);
+        free (plugin->key_sizes);
+        free (plugin->key_offsets);
         free (plugin->image_dir);
         free (plugin->wallpaper_path);
         free (plugin->frames_path);
