@@ -69,16 +69,39 @@ def save_state(st):
         json.dump(st, f, indent=2)
 
 
+def current_plymouth_theme():
+    """Cross-distro guess at the current default Plymouth theme name."""
+    for link in ('/etc/alternatives/default.plymouth',
+                 '/usr/share/plymouth/themes/default.plymouth'):
+        try:
+            if os.path.islink(link) or os.path.exists(link):
+                name = os.path.basename(os.path.realpath(link))
+                if name.endswith('.plymouth'):
+                    name = name[:-len('.plymouth')]
+                if name and name != 'default':
+                    return name
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        with open('/etc/plymouth/plymouthd.conf') as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith('Theme'):
+                    val = line.split('=', 1)[1].strip()
+                    if val:
+                        return val
+    except Exception:  # noqa: BLE001
+        pass
+    return ''
+
+
 def env_info():
     st = load_state()
     try:
         sw, sh, sname = build_theme.detect_screen()
     except Exception:  # noqa: BLE001
         sw, sh, sname = 1920, 1080, 'fallback'
-    try:
-        cur = os.path.basename(os.path.realpath('/etc/alternatives/default.plymouth'))
-    except Exception:  # noqa: BLE001
-        cur = ''
+    cur = current_plymouth_theme()
     return {
         'state': st,
         'matugen': palette_mod.matugen_available(),

@@ -47,11 +47,10 @@ cd hello-plymouth
 
 ## 环境要求
 
-- 已验证：Ubuntu 26.04（KDE Plasma 6 / Plymouth 24.004.60）；其他带 Plymouth 的发行版可尝试，但不保证
-- `install.sh` 自动检查并在 Ubuntu/Debian 上尝试安装的依赖：
-  `build-essential pkg-config libplymouth-dev libcairo2-dev zlib1g-dev python3-numpy python3-pil libegl1 libgles2`
-- 生成动画帧需要可用的 EGL/GLES（普通 Mesa 或 NVIDIA 驱动即可）
-- 可选：`matugen`（不装也能用，取色走内置算法）
+- 已在 Ubuntu 26.04（KDE Plasma 6 / Plymouth 24.004.60）实测；同样适用于使用 Plymouth 的 Fedora、Arch、openSUSE、Void、Alpine 等（部署脚本会调用各发行版自带的 plymouth 工具与 initramfs 重建命令）
+- `install.sh` 会自动检测包管理器（apt / dnf / yum / pacman / zypper / xbps / apk）并补装缺失依赖；遇到未知包管理器会给出各发行版对应的手动安装命令
+- 生成动画帧需要可用的 EGL/GLES（普通 Mesa 或 NVIDIA 驱动即可，软件渲染亦可）
+- 可选：`matugen`（不装也能用，取色走内置算法）；`pkexec`（polkit，用于部署时提权，桌面环境通常自带）
 
 ## 常见问题
 

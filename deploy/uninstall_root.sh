@@ -11,10 +11,30 @@ fi
 THEME="hello-plymouth"
 STATE_DIR="$ROOT/var/lib/hello-plymouth"
 SYSDIR="$ROOT/usr/share/plymouth/themes/$THEME"
+
+find_plugin_dir() {
+    local d=""
+    if [ -z "$ROOT" ] && command -v plymouth >/dev/null 2>&1; then
+        d="$(plymouth --get-splash-plugin-path 2>/dev/null || true)"
+        d="${d%/}"
+        if [ -n "$d" ] && [ -d "$d" ]; then
+            echo "$d"
+            return 0
+        fi
+    fi
+    for d in /usr/lib/plymouth /usr/lib64/plymouth /usr/lib/*-linux-gnu*/plymouth; do
+        if [ -d "$ROOT$d" ] || [ -d "$d" ]; then
+            echo "${d#$ROOT}"
+            return 0
+        fi
+    done
+    return 1
+}
+PLUGDIR_REL="$(find_plugin_dir || true)"
 PLUG=""
-for d in /usr/lib/x86_64-linux-gnu/plymouth /usr/lib/plymouth /usr/lib64/plymouth; do
-    if [ -d "$ROOT$d" ]; then PLUG="$ROOT$d/hello-plymouth.so"; break; fi
-done
+if [ -n "$PLUGDIR_REL" ]; then
+    PLUG="$ROOT${PLUGDIR_REL%/}/hello-plymouth.so"
+fi
 
 PREV=""
 if [ -f "$STATE_DIR/previous-theme" ]; then
@@ -28,7 +48,13 @@ if [ -z "$ROOT" ]; then
             :
         else
             plymouth-set-default-theme "$PREV"
-            if command -v update-initramfs >/dev/null 2>&1; then update-initramfs -u; fi
+            if command -v update-initramfs >/dev/null 2>&1; then
+                update-initramfs -u
+            elif command -v dracut >/dev/null 2>&1; then
+                dracut -f
+            elif command -v mkinitcpio >/dev/null 2>&1; then
+                mkinitcpio -P
+            fi
         fi
     else
         echo "warning: no remembered previous theme; removing theme files only" >&2
