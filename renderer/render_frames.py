@@ -61,7 +61,7 @@ class FrameRenderer:
         self.target_tex, self.fbo = self.gl.make_target(width, height)
         u = self.gl.uniform
         self.loc = {n: u(self.prog, n) for n in (
-            'uSize', 'uMap', 'uZoom', 'uProgress', 'uTipR', 'uTip', 'uSweep',
+            'uSize', 'uMap', 'uZoom', 'uProgress', 'uSweep',
             'uTint', 'uTintDeep', 'uTintLight')}
         self.gl.glUseProgram(self.prog)
         self.gl.glUniform1i(self.loc['uMap'], 0)
@@ -72,8 +72,6 @@ class FrameRenderer:
         g.glUniform2f(self.loc['uSize'], float(self.width), float(self.height))
         g.glUniform1f(self.loc['uZoom'], float(st['zoom']))
         g.glUniform1f(self.loc['uProgress'], float(st['progress']))
-        g.glUniform1f(self.loc['uTipR'], float(st['tip_r']))
-        g.glUniform2f(self.loc['uTip'], float(st['tip'][0]), float(st['tip'][1]))
         g.glUniform1f(self.loc['uSweep'], float(st['sweep']))
         g.glUniform3f(self.loc['uTint'], *[float(c) for c in pal['tint']])
         g.glUniform3f(self.loc['uTintDeep'], *[float(c) for c in pal['tint_deep']])

@@ -8,8 +8,6 @@ uniform vec2  uSize;
 uniform sampler2D uMap;
 uniform float uZoom;
 uniform float uProgress;
-uniform float uTipR;
-uniform vec2  uTip;
 uniform float uSweep;
 uniform vec3  uTint;
 uniform vec3  uTintDeep;
@@ -34,14 +32,6 @@ float revealAt(vec2 P) {
     return texture(uMap, P / CANVAS).g;
 }
 
-float shapeAt(vec2 P) {
-    float d = sdfAt(P);
-    if (uTipR > 0.01) {
-        d = min(d, length(P - uTip) - uTipR);
-    }
-    return d;
-}
-
 void over(inout vec4 dst, vec4 src) { // src over dst, premultiplied
     dst = src + dst * (1.0 - src.a);
 }
@@ -52,7 +42,7 @@ void main() {
 
     vec4 col = vec4(0.0);
 
-    float dF = shapeAt(P);
+    float dF = sdfAt(P);
     if (dF > 60.0) {
         fragColor = vec4(0.0);
         return;
@@ -61,10 +51,7 @@ void main() {
     // ---------- write-on reveal (swept pen disk) ----------
     float rev = revealAt(P);
     float revF = smoothstep(rev - 0.0045, rev + 0.0045, uProgress);
-    float dTip = length(P - uTip);
-    float tipActive = step(0.01, uTipR);
-    float tipMask = tipActive * (1.0 - smoothstep(uTipR - 1.3, uTipR + 1.3, dTip));
-    float showF = max(revF, tipMask);
+    float showF = revF;
     float inFront = 1.0 - smoothstep(-EDGE_AA, EDGE_AA, dF);
     float frontA = inFront * showF;
 
@@ -103,8 +90,8 @@ void main() {
     // ---------- 4. front glass plate ----------
     if (frontA > 0.001) {
         float h = 2.4;
-        float gx = shapeAt(P + vec2(h, 0.0)) - shapeAt(P - vec2(h, 0.0));
-        float gy = shapeAt(P + vec2(0.0, h)) - shapeAt(P - vec2(0.0, h));
+        float gx = sdfAt(P + vec2(h, 0.0)) - sdfAt(P - vec2(h, 0.0));
+        float gy = sdfAt(P + vec2(0.0, h)) - sdfAt(P - vec2(0.0, h));
         vec2 g = vec2(gx, gy);
         g /= max(length(g), 1e-4);
 
@@ -113,15 +100,6 @@ void main() {
         float k = 2.25 * tb * tb;
         vec3 N = normalize(vec3(g * k, 1.0));
 
-        // writing bead: sphere normal
-        float tipW = tipActive * (1.0 - smoothstep(uTipR - 1.2, uTipR + 1.2, dTip));
-        if (tipW > 0.001) {
-            float rhoT = clamp(dTip, 0.0, uTipR);
-            vec2 radT = (P - uTip) / max(dTip, 1e-3);
-            float zT = sqrt(max(uTipR * uTipR - rhoT * rhoT, 1.0));
-            vec3 NT = normalize(vec3(radT * (rhoT / zT), 1.0));
-            N = normalize(mix(N, NT, tipW));
-        }
         float fres = pow(1.0 - clamp(N.z, 0.0, 1.0), 2.4);
 
         vec3 keyDir = normalize(vec3(-0.38, -0.58, 0.72));
